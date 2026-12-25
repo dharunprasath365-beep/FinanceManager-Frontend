@@ -4,7 +4,7 @@ import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useTranslations } from "next-intl";
 import { useForm } from "react-hook-form";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,11 @@ type FormValues = z.infer<typeof schema>;
 export default function SettingsPage() {
   const t = useTranslations("settings");
   const [success, setSuccess] = useState(false);
+  const queryClient = useQueryClient();
+  const identities = useQuery({
+    queryKey: ["auth", "oauth-identities"],
+    queryFn: authApi.linkedIdentities,
+  });
   const {
     register,
     handleSubmit,
@@ -40,6 +45,15 @@ export default function SettingsPage() {
       setSuccess(true);
       reset();
     },
+  });
+
+  const linkMutation = useMutation({
+    mutationFn: authApi.beginOAuthLink,
+    onSuccess: ({ authorization_url }) => window.location.assign(authorization_url),
+  });
+  const unlinkMutation = useMutation({
+    mutationFn: authApi.unlinkOAuth,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["auth", "oauth-identities"] }),
   });
 
   return (
@@ -87,6 +101,58 @@ export default function SettingsPage() {
               {t("submit")}
             </Button>
           </form>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("providersTitle")}</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {identities.isPending && <p className="text-sm text-muted-foreground">{t("loading")}</p>}
+          {identities.isError && (
+            <p role="alert" className="text-sm text-destructive">{t("providersLoadFailed")}</p>
+          )}
+          {(["google", "github"] as const).map((provider) => {
+            const linked = identities.data?.find((identity) => identity.provider === provider);
+            return (
+              <div key={provider} className="flex flex-wrap items-center justify-between gap-3">
+                <div className="text-sm">
+                  <span className="font-medium">{provider === "google" ? "Google" : "GitHub"}</span>
+                  {linked && (
+                    <span className="ml-2 text-muted-foreground">
+                      {linked.email ?? t("linked")}
+                    </span>
+                  )}
+                </div>
+                {linked ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={unlinkMutation.isPending}
+                    onClick={() => unlinkMutation.mutate(provider)}
+                  >
+                    {t("unlinkProvider")}
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={linkMutation.isPending}
+                    onClick={() => linkMutation.mutate(provider)}
+                  >
+                    {t("linkProvider")}
+                  </Button>
+                )}
+              </div>
+            );
+          })}
+          {(linkMutation.error || unlinkMutation.error) && (
+            <p role="alert" className="text-sm text-destructive">
+              {(linkMutation.error ?? unlinkMutation.error) instanceof ApiError
+                ? (linkMutation.error ?? unlinkMutation.error)?.message
+                : t("providerUpdateFailed")}
+            </p>
+          )}
         </CardContent>
       </Card>
     </div>

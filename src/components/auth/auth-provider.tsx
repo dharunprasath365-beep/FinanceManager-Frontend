@@ -4,15 +4,24 @@ import { createContext, useCallback, useContext, useMemo, type ReactNode } from 
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { ApiError, authApi, type AdminUser, type LoginPayload } from "@/services/api";
+import {
+  ApiError,
+  authApi,
+  type AdminUser,
+  type LoginPayload,
+  type OtpChallenge,
+} from "@/services/api";
 
 type AuthContextValue = {
   admin: AdminUser | undefined;
   isLoading: boolean;
   isAuthenticated: boolean;
   loginError: string | null;
+  verificationError: string | null;
   isLoggingIn: boolean;
-  login: (payload: LoginPayload) => Promise<void>;
+  isVerifying: boolean;
+  login: (payload: LoginPayload) => Promise<OtpChallenge>;
+  verifyOtp: (challengeId: string, code: string) => Promise<void>;
   logout: () => Promise<void>;
 };
 
@@ -31,6 +40,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const loginMutation = useMutation({
     mutationFn: authApi.login,
+  });
+
+  const verifyMutation = useMutation({
+    mutationFn: ({ challengeId, code }: { challengeId: string; code: string }) =>
+      authApi.verifyLogin(challengeId, code),
     onSuccess: (result) => {
       queryClient.setQueryData(["auth", "me"], result.admin);
       router.replace("/dashboard");
@@ -47,9 +61,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(
     async (payload: LoginPayload) => {
-      await loginMutation.mutateAsync(payload);
+      return loginMutation.mutateAsync(payload);
     },
     [loginMutation],
+  );
+
+  const verifyOtp = useCallback(
+    async (challengeId: string, code: string) => {
+      await verifyMutation.mutateAsync({ challengeId, code });
+    },
+    [verifyMutation],
   );
 
   const logout = useCallback(async () => {
@@ -61,10 +82,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       admin: query.data,
       isLoading: query.isPending,
       isAuthenticated: query.isSuccess && Boolean(query.data),
-      loginError:
-        loginMutation.error instanceof ApiError ? loginMutation.error.message : null,
+      loginError: errorMessage(loginMutation.error),
+      verificationError: errorMessage(verifyMutation.error),
       isLoggingIn: loginMutation.isPending,
+      isVerifying: verifyMutation.isPending,
       login,
+      verifyOtp,
       logout,
     }),
     [
@@ -73,12 +96,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       query.isSuccess,
       loginMutation.error,
       loginMutation.isPending,
+      verifyMutation.error,
+      verifyMutation.isPending,
       login,
+      verifyOtp,
       logout,
     ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+function errorMessage(error: unknown): string | null {
+  if (error instanceof ApiError) return error.message;
+  if (error instanceof Error) return error.message;
+  return null;
 }
 
 export function useAuth() {

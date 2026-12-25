@@ -109,15 +109,14 @@ export interface AdminUser {
 }
 
 export interface LoginPayload {
-  username: string;
+  email: string;
   password: string;
 }
 
-export interface FirstAdminRegistrationPayload {
-  username: string;
+export interface OtpChallenge {
+  challenge_id: string;
   email: string;
-  full_name: string;
-  password: string;
+  expires_at: string;
 }
 
 export interface LoginResult {
@@ -132,12 +131,21 @@ export const systemApi = {
 
 export const authApi = {
   me: () => apiRequest<AdminUser>("/auth/me"),
-  registrationStatus: () =>
-    apiRequest<{ available: boolean }>("/auth/registration-status"),
-  registerFirstAdmin: (payload: FirstAdminRegistrationPayload) =>
-    apiRequest<AdminUser>("/auth/register", { method: "POST", body: payload }),
   login: (payload: LoginPayload) =>
-    apiRequest<LoginResult>("/auth/login", { method: "POST", body: payload }),
+    apiRequest<OtpChallenge>("/auth/login", { method: "POST", body: payload }),
+  verifyLogin: (challenge_id: string, code: string) =>
+    apiRequest<LoginResult>("/auth/login/verify", {
+      method: "POST",
+      body: { challenge_id, code },
+    }),
+  linkedIdentities: () =>
+    apiRequest<{ provider: string; email: string | null }[]>("/auth/oauth/identities"),
+  beginOAuthLink: (provider: string) =>
+    apiRequest<{ authorization_url: string }>(`/auth/oauth/${provider}/link`, {
+      method: "POST",
+    }),
+  unlinkOAuth: (provider: string) =>
+    apiRequest<void>(`/auth/oauth/${provider}/link`, { method: "DELETE" }),
   logout: () => apiRequest<void>("/auth/logout", { method: "POST" }),
   changePassword: (current_password: string, new_password: string) =>
     apiRequest<void>("/auth/change-password", {
